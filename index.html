@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logística Analytics | Dashboard V4 (SLA & Ordenação)</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-dark: #151923; --surface: #1e2330; --surface-hover: #2a3142;
+            --text-main: #e2e8f0; --text-muted: #94a3b8; --accent: #3b82f6;
+            --accent-hover: #2563eb; --success: #10b981; --warning: #f59e0b;
+            --danger: #ef4444; --danger-dark: #991b1b; --border: #334155;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background-color: var(--bg-dark); color: var(--text-main); padding: 20px; }
+
+        .header-panel {
+            background-color: var(--surface); padding: 20px; border-radius: 12px;
+            margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+            display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; border: 1px solid var(--border);
+        }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        .input-group label { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
+        input[type="file"] { background-color: var(--bg-dark); color: var(--text-main); padding: 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.85rem; }
+
+        button {
+            background-color: var(--accent); color: white; border: none; padding: 10px 20px;
+            border-radius: 6px; cursor: pointer; font-weight: 600; transition: 0.2s; display: flex; align-items: center; gap: 8px;
+        }
+        button:hover { background-color: var(--accent-hover); }
+        button.btn-success { background-color: var(--success); }
+        button.btn-success:hover { background-color: #059669; }
+
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 20px; }
+        .kpi-card { background-color: var(--surface); padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3); border-left: 4px solid var(--accent); }
+        .kpi-card.danger { border-left-color: var(--danger); }
+        .kpi-card.warning { border-left-color: var(--warning); }
+        .kpi-card.success { border-left-color: var(--success); }
+        .kpi-card.critical { border-left-color: var(--danger-dark); background-color: rgba(153, 27, 27, 0.1); }
+        .kpi-title { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 10px; }
+        .kpi-value { font-size: 1.8rem; font-weight: 700; }
+
+        .charts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 20px; }
+        @media(max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+        .chart-card { background-color: var(--surface); padding: 20px; border-radius: 12px; border: 1px solid var(--border); height: 350px; }
+        .chart-card h3 { font-size: 1rem; color: var(--text-muted); margin-bottom: 15px; text-align: center; }
+
+        .table-container { background-color: var(--surface); border-radius: 12px; padding: 20px; border: 1px solid var(--border); overflow-x: auto; }
+        .filters-bar { display: flex; gap: 15px; margin-bottom: 15px; flex-wrap: wrap; }
+        select { background-color: var(--bg-dark); color: var(--text-main); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); outline: none; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid var(--border); }
+        th { 
+            background-color: var(--bg-dark); color: var(--text-muted); font-weight: 600; 
+            position: sticky; top: 0; z-index: 10; cursor: pointer; user-select: none; transition: color 0.2s;
+        }
+        th:hover { color: var(--accent); }
+        tbody tr:hover { background-color: var(--surface-hover); }
+
+        .badge { padding: 5px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; display: inline-block; }
+        .badge.bg-danger { background-color: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--danger); }
+        .badge.bg-warning { background-color: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid var(--warning); }
+        .badge.bg-success { background-color: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid var(--success); }
+
+        #loading { display: none; text-align: center; padding: 20px; color: var(--accent); font-weight: 600; }
+        .sort-icon { font-size: 0.8rem; margin-left: 5px; color: var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div class="header-panel">
+        <div style="width: 100%; margin-bottom: 10px;">
+            <h2 style="color: var(--accent);">🚛 Logística Analytics (SLA Precisão)</h2>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">Clique no título das colunas da tabela para ordenar os dados (ex: Dias na Rota).</p>
+        </div>
+        
+        <div class="input-group">
+            <label>📥 Planilha 1: Pacotes Não Entregues</label>
+            <input type="file" id="file1" accept=".xlsx, .xls, .csv">
+        </div>
+        <div class="input-group">
+            <label>📥 Planilha 2: Histórico de Bipagem</label>
+            <input type="file" id="file2" accept=".xlsx, .xls, .csv">
+        </div>
+        
+        <button onclick="processarArquivos()">⚙️ Processar Dados</button>
+    </div>
+
+    <div id="loading">⏳ Processando dados e calculando rotas... Aguarde.</div>
+
+    <div id="dashboard" style="display: none;">
+        
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-title">Total Pendentes</div>
+                <div class="kpi-value" id="kpi-total">0</div>
+            </div>
+            <div class="kpi-card success">
+                <div class="kpi-title">Em Dia (OK)</div>
+                <div class="kpi-value" id="kpi-correct">0</div>
+            </div>
+            <div class="kpi-card warning">
+                <div class="kpi-title">Alertas (Rota = 2 Dias)</div>
+                <div class="kpi-value" id="kpi-alerta-rota">0</div>
+            </div>
+            <div class="kpi-card critical">
+                <div class="kpi-title">F.O.G - Rota >= 3 Dias</div>
+                <div class="kpi-value" id="kpi-erro-rota">0</div>
+            </div>
+            <div class="kpi-card danger">
+                <div class="kpi-title">F.O.G - Devolução Indevida</div>
+                <div class="kpi-value" id="kpi-erro-base">0</div>
+            </div>
+        </div>
+
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Erros Graves por Motorista</h3>
+                <canvas id="chartDriverErrors"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>Status da Operação</h3>
+                <canvas id="chartStatus"></canvas>
+            </div>
+        </div>
+
+        <div class="table-container">
+            <div class="filters-bar">
+                <select id="filterMotorista" onchange="aplicarFiltros()"><option value="">Todos os Motoristas</option></select>
+                <select id="filterCidade" onchange="aplicarFiltros()"><option value="">Todas as Cidades</option></select>
+                <select id="filterEmbarcador" onchange="aplicarFiltros()"><option value="">Todos os Embarcadores</option></select>
+                <select id="filterStatus" onchange="aplicarFiltros()">
+                    <option value="">Todos os Status</option>
+                    <option value="OK">Apenas OK</option>
+                    <option value="ATENÇÃO">Apenas Alertas (Amarelo)</option>
+                    <option value="ERRO">Apenas Falhas Graves (Vermelho)</option>
+                </select>
+                
+                <button onclick="exportarExcel()" class="btn-success" style="margin-left: auto;">📥 Exportar Tabela</button>
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th onclick="sortTable('codigo')">Cód. Pacote <span class="sort-icon" id="icon-codigo">↕</span></th>
+                        <th onclick="sortTable('motorista')">Motorista <span class="sort-icon" id="icon-motorista">↕</span></th>
+                        <th onclick="sortTable('cidade')">Cidade <span class="sort-icon" id="icon-cidade">↕</span></th>
+                        <th onclick="sortTable('embarcador')">Embarcador <span class="sort-icon" id="icon-embarcador">↕</span></th>
+                        <th onclick="sortTable('ultimoStatus')">Último Status <span class="sort-icon" id="icon-ultimoStatus">↕</span></th>
+                        <th onclick="sortTable('diasEmRota')">Dias Rota <span class="sort-icon" id="icon-diasEmRota">↕</span></th>
+                        <th onclick="sortTable('statusAnalise')">Análise (Status) <span class="sort-icon" id="icon-statusAnalise">↕</span></th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+
+    </div>
+
+    <script>
+        let dadosProcessados = [];
+        let dadosFiltrados = [];
+        let chartsInstance = {};
+        
+        // Controle de Ordenação
+        let currentSortCol = '';
+        let sortAscending = true;
+
+        function parseDataExcel(valor) {
+            if (!valor) return null;
+            if (typeof valor === 'number') return new Date((valor - 25569) * 86400 * 1000); 
+            
+            let str = valor.toString().trim();
+
+            if (str.match(/^\d{4}[\/\-]\d{2}[\/\-]\d{2}/)) {
+                let isoStr = str.replace(' ', 'T');
+                let d = new Date(isoStr);
+                if (!isNaN(d.getTime())) return d;
+            }
+
+            if (str.match(/^\d{2}[\/\-]\d{2}[\/\-]\d{4}/)) {
+                let partes = str.split(/[\/\-\s:]/);
+                let dia = parseInt(partes[0]);
+                let mes = parseInt(partes[1]) - 1;
+                let ano = parseInt(partes[2]);
+                if (ano < 100) ano += 2000;
+                let hora = partes[3] ? parseInt(partes[3]) : 0;
+                let min = partes[4] ? parseInt(partes[4]) : 0;
+                let sec = partes[5] ? parseInt(partes[5]) : 0;
+                return new Date(ano, mes, dia, hora, min, sec);
+            }
+
+            let dataNormal = new Date(str);
+            return isNaN(dataNormal.getTime()) ? null : dataNormal;
+        }
+
+        function calcularDiasPassados(dataBase) {
+            if (!dataBase) return 0;
+            const hoje = new Date();
+            const d1 = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+            const d2 = new Date(dataBase.getFullYear(), dataBase.getMonth(), dataBase.getDate());
+            return Math.max(0, Math.floor((d1 - d2) / (1000 * 60 * 60 * 24)));
+        }
+
+        async function processarArquivos() {
+            const file1 = document.getElementById('file1').files[0];
+            const file2 = document.getElementById('file2').files[0];
+            if (!file1 || !file2) return alert("Selecione ambas as planilhas!");
+
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('dashboard').style.display = 'none';
+
+            try {
+                const [dataP1, dataP2] = await Promise.all([
+                    lerExcel(file1, { header: 1 }), 
+                    lerExcel(file2, { header: "A" }) 
+                ]);
+                analisarRegrasDeNegocio(dataP1, dataP2);
+                aplicarFiltros(); // Applica filtros e renderiza
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+            } catch (error) {
+                console.error(error);
+                alert("Erro ao processar as planilhas. Verifique o console.");
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        function lerExcel(file, options) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                        resolve(XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], options));
+                    } catch (err) { reject(err); }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        function analisarRegrasDeNegocio(p1Rows, p2Rows) {
+            dadosProcessados = [];
+            
+            const idxCode = 0;  
+            const idxMotorista = 4; 
+            const idxCidade = 19; 
+            const idxOrigem = 25; 
+
+            const historicoPorPacote = {};
+            p2Rows.forEach(row => {
+                const base = (row.F || "").toString().trim();
+                if (!base.includes("F RVD - GO")) return;
+                const code = row.A;
+                if (!code) return;
+                if (!historicoPorPacote[code]) historicoPorPacote[code] = [];
+                historicoPorPacote[code].push(row);
+            });
+
+            const statusRetornoBase = [
+                "entrada no galpão de pacote não expedido",
+                "digitalização de descarga",
+                "bipe de recebimento",
+                "bipe de expedição"
+            ];
+
+            for (let i = 1; i < p1Rows.length; i++) {
+                const rowP1 = p1Rows[i];
+                if (!rowP1 || !rowP1[idxCode]) continue;
+
+                const code = rowP1[idxCode].toString().trim();
+                const motorista = rowP1[idxMotorista] ? rowP1[idxMotorista].toString().trim() : "Não Informado";
+                const cidade = rowP1[idxCidade] ? rowP1[idxCidade].toString().trim() : "Não Informada";
+                const embarcador = rowP1[idxOrigem] ? rowP1[idxOrigem].toString().trim() : "Desconhecido";
+
+                const scans = historicoPorPacote[code] || [];
+                
+                let tentativasEntrega = 0;
+                let bipesAusencia = 0;
+                let tipoProblema = null;
+                let ultimoStatus = "Sem Bipagem Registrada";
+                let primeiraDataSaida = null;
+
+                // Ordenação cronológica para varrer do mais antigo ao mais novo
+                scans.sort((a, b) => {
+                    const dataA = parseDataExcel(a.E) || new Date(0);
+                    const dataB = parseDataExcel(b.E) || new Date(0);
+                    return dataA - dataB;
+                });
+
+                scans.forEach(scan => {
+                    const bipagem = (scan.D || "").toString().trim();
+                    if (!bipagem) return;
+                    
+                    ultimoStatus = bipagem;
+
+                    if (bipagem.toLowerCase().includes("bipe de saída para entrega")) {
+                        tentativasEntrega++;
+                        // Grava a data apenas da PRIMEIRA saída, se ainda não houver
+                        if (!primeiraDataSaida) primeiraDataSaida = parseDataExcel(scan.E);
+                    }
+                    if (bipagem.toLowerCase().includes("bipe de pacote problemático")) {
+                        const prob = (scan.AJ || "Problema Genérico").toString().trim();
+                        tipoProblema = prob;
+                        if (prob.toLowerCase().includes("ausência") || prob.toLowerCase().includes("ausencia")) {
+                            bipesAusencia++;
+                        }
+                    }
+                });
+
+                let statusAnalise = "OK";
+                let msgAnalise = "Em conformidade";
+                let flagColor = "success"; 
+                let diasEmRota = null;
+                
+                const probLower = tipoProblema ? tipoProblema.toLowerCase() : "";
+                const ultimoStatusNaBase = statusRetornoBase.some(s => ultimoStatus.toLowerCase().includes(s));
+
+                // REGRA 1: Chegou na base APÓS já ter saído
+                if (ultimoStatusNaBase && tentativasEntrega > 0) {
+                    if (!tipoProblema) {
+                        statusAnalise = "FALHA GRAVE"; msgAnalise = "Devolução indevida (Sem bipe problemático)"; flagColor = "danger";
+                    } else if (probLower.includes("endereço") || probLower.includes("endereco")) {
+                        statusAnalise = "OK"; msgAnalise = "Devolvido (End. incorreto) - Correto"; flagColor = "success";
+                    } else if (probLower.includes("ausência") || probLower.includes("ausencia")) {
+                        if (tentativasEntrega < 3) {
+                            statusAnalise = "FALHA GRAVE"; msgAnalise = `Devolvido (Ausência) com apenas ${tentativasEntrega} saída(s)`; flagColor = "danger";
+                        } else {
+                            statusAnalise = "OK"; msgAnalise = `Devolução válida (Ausência = ${tentativasEntrega} saídas)`; flagColor = "success";
+                        }
+                    } else {
+                        statusAnalise = "ATENÇÃO"; msgAnalise = `Devolvido. Problema: ${tipoProblema}`; flagColor = "warning";
+                    }
+                } 
+                // REGRA 2: RUA (Saiu e último status não é de base)
+                else if (tentativasEntrega > 0 && !ultimoStatusNaBase) {
+                    diasEmRota = calcularDiasPassados(primeiraDataSaida);
+
+                    // Validação de Problemas na Rua
+                    if (probLower.includes("endereço") || probLower.includes("endereco")) {
+                        statusAnalise = "ATENÇÃO"; msgAnalise = "Cobrar devolução (Endereço incorreto pendente)"; flagColor = "warning";
+                    } else if (probLower.includes("ausência") || probLower.includes("ausencia")) {
+                        if (bipesAusencia >= 3) {
+                            statusAnalise = "ATENÇÃO"; msgAnalise = `Solicitar devolução (Já teve ${bipesAusencia} ausências)`; flagColor = "warning";
+                        } else {
+                            statusAnalise = "OK"; msgAnalise = `Fazer nova tentativa (${bipesAusencia} bipe(s) de ausência)`; flagColor = "success";
+                        }
+                    } else if (tipoProblema) {
+                        statusAnalise = "ATENÇÃO"; msgAnalise = `Problema na rua: ${tipoProblema}`; flagColor = "warning";
+                    } else {
+                        statusAnalise = "OK"; msgAnalise = "Em rota de entrega"; flagColor = "success";
+                    }
+
+                    // Sobrescrição de SLA de Tempo na Rua
+                    if (diasEmRota >= 3) {
+                        statusAnalise = "FALHA GRAVE"; 
+                        msgAnalise += ` | Atraso Crítico: ${diasEmRota} dias em rota`; 
+                        flagColor = "danger";
+                    } else if (diasEmRota === 2 && statusAnalise === "OK") {
+                        statusAnalise = "ALERTA"; 
+                        msgAnalise = `Em rota há 2 dias sem baixa`; 
+                        flagColor = "warning";
+                    }
+                }
+                // REGRA 3: NUNCA SAIU (Só tem bip de base)
+                else if (ultimoStatusNaBase && tentativasEntrega === 0) {
+                    statusAnalise = "OK"; msgAnalise = "Ainda não expedido (Na base)"; flagColor = "success";
+                }
+
+                dadosProcessados.push({
+                    codigo: code,
+                    motorista: motorista,
+                    cidade: cidade,
+                    embarcador: embarcador,
+                    ultimoStatus: ultimoStatus,
+                    diasEmRota: diasEmRota !== null ? diasEmRota : "-",
+                    statusAnalise: statusAnalise,
+                    msgAnalise: msgAnalise,
+                    flagColor: flagColor
+                });
+            }
+        }
+
+        // --- FUNÇÃO DE ORDENAÇÃO DE COLUNAS ---
+        function sortTable(colName) {
+            // Reinicia ícones
+            document.querySelectorAll('.sort-icon').forEach(el => el.innerText = '↕');
+
+            if (currentSortCol === colName) {
+                sortAscending = !sortAscending;
+            } else {
+                currentSortCol = colName;
+                sortAscending = true;
+            }
+
+            // Atualiza ícone da coluna atual
+            document.getElementById(`icon-${colName}`).innerText = sortAscending ? '↓' : '↑';
+
+            dadosFiltrados.sort((a, b) => {
+                let valA = a[colName];
+                let valB = b[colName];
+
+                // Tratar traços de dias em rota como -1 para ficarem no final/inicio
+                if (valA === "-") valA = -1;
+                if (valB === "-") valB = -1;
+
+                if (typeof valA === 'string') valA = valA.toLowerCase();
+                if (typeof valB === 'string') valB = valB.toLowerCase();
+
+                if (valA < valB) return sortAscending ? -1 : 1;
+                if (valA > valB) return sortAscending ? 1 : -1;
+                return 0;
+            });
+
+            renderizarTabela();
+        }
+
+        function preencherFiltrosDrop() {
+            const getUnique = (key) => [...new Set(dadosProcessados.map(d => d[key]))].sort();
+            const populate = (id, list) => {
+                const select = document.getElementById(id);
+                select.innerHTML = select.options[0].outerHTML;
+                list.forEach(item => select.innerHTML += `<option value="${item}">${item}</option>`);
+            };
+            populate('filterMotorista', getUnique('motorista'));
+            populate('filterCidade', getUnique('cidade'));
+            populate('filterEmbarcador', getUnique('embarcador'));
+        }
+
+        function aplicarFiltros() {
+            // Preenche opções no primeiro carregamento
+            if(document.getElementById('filterMotorista').options.length === 1) preencherFiltrosDrop();
+
+            const fMot = document.getElementById('filterMotorista').value;
+            const fCid = document.getElementById('filterCidade').value;
+            const fEmb = document.getElementById('filterEmbarcador').value;
+            const fSta = document.getElementById('filterStatus').value;
+
+            dadosFiltrados = dadosProcessados.filter(d => {
+                if (fMot && d.motorista !== fMot) return false;
+                if (fCid && d.cidade !== fCid) return false;
+                if (fEmb && d.embarcador !== fEmb) return false;
+                if (fSta) {
+                    if (fSta === "ERRO" && d.flagColor !== "danger") return false;
+                    if (fSta === "ATENÇÃO" && d.flagColor !== "warning") return false;
+                    if (fSta === "OK" && d.flagColor !== "success") return false;
+                }
+                return true;
+            });
+            
+            // Re-aplica a ordenação atual caso exista, ou renderiza direto
+            if(currentSortCol) {
+                // Truque para forçar a ordenação chamando a mesma coluna, invertendo o status para cair no mesmo original
+                sortAscending = !sortAscending; 
+                sortTable(currentSortCol); 
+            } else {
+                renderizarTabela();
+            }
+
+            atualizarKPIs(); 
+            renderizarGraficos();
+        }
+
+        function atualizarKPIs() {
+            let oks = 0, alertasRota = 0, errosRota = 0, errosBase = 0;
+            dadosFiltrados.forEach(d => {
+                if (d.flagColor === 'success') oks++;
+                if (d.msgAnalise.includes("há 2 dias")) alertasRota++;
+                if (d.msgAnalise.includes("Atraso Crítico")) errosRota++;
+                if (d.msgAnalise.includes("Devolução indevida") || d.msgAnalise.includes("Devolvido (Ausência) com apenas")) errosBase++;
+            });
+
+            document.getElementById('kpi-total').innerText = dadosFiltrados.length;
+            document.getElementById('kpi-correct').innerText = oks;
+            document.getElementById('kpi-alerta-rota').innerText = alertasRota;
+            document.getElementById('kpi-erro-rota').innerText = errosRota;
+            document.getElementById('kpi-erro-base').innerText = errosBase;
+        }
+
+        function renderizarTabela() {
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = '';
+            
+            dadosFiltrados.slice(0, 500).forEach(row => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${row.codigo}</strong></td>
+                    <td>${row.motorista}</td>
+                    <td>${row.cidade}</td>
+                    <td>${row.embarcador}</td>
+                    <td><span style="font-size: 0.8rem; color: #94a3b8;">${row.ultimoStatus}</span></td>
+                    <td style="text-align:center; font-weight:bold;">${row.diasEmRota}</td>
+                    <td><div class="badge bg-${row.flagColor}">${row.statusAnalise}: ${row.msgAnalise}</div></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function renderizarGraficos() {
+            const countBy = (arr, key) => arr.reduce((acc, curr) => { acc[curr[key]] = (acc[curr[key]] || 0) + 1; return acc; }, {});
+            Chart.defaults.color = '#94a3b8';
+            Chart.defaults.borderColor = '#334155';
+
+            const errosFilt = dadosFiltrados.filter(d => d.flagColor === 'danger');
+            const erroMotSorted = Object.entries(countBy(errosFilt, 'motorista')).sort((a,b) => b[1] - a[1]).slice(0, 8);
+            
+            if(chartsInstance['chartDriverErrors']) chartsInstance['chartDriverErrors'].destroy();
+            chartsInstance['chartDriverErrors'] = new Chart(document.getElementById('chartDriverErrors'), {
+                type: 'bar',
+                data: {
+                    labels: erroMotSorted.map(x=>x[0]),
+                    datasets: [{ data: erroMotSorted.map(x=>x[1]), backgroundColor: '#ef4444', borderRadius: 4 }]
+                },
+                options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+
+            const dStat = countBy(dadosFiltrados, 'statusAnalise');
+            if(chartsInstance['chartStatus']) chartsInstance['chartStatus'].destroy();
+            chartsInstance['chartStatus'] = new Chart(document.getElementById('chartStatus'), {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(dStat),
+                    datasets: [{ data: Object.values(dStat), backgroundColor: ['#ef4444', '#10b981', '#f59e0b', '#3b82f6'] }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        function exportarExcel() {
+            if (dadosFiltrados.length === 0) return alert("Não há dados para exportar.");
+            const ws = XLSX.utils.json_to_sheet(dadosFiltrados.map(d => ({
+                "Cód. Pacote": d.codigo, "Motorista": d.motorista, "Cidade": d.cidade,
+                "Embarcador": d.embarcador, "Último Status": d.ultimoStatus,
+                "Dias em Rota": d.diasEmRota, "Grau de Risco": d.statusAnalise, "Motivo/Detalhe": d.msgAnalise
+            })));
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "SLA_Logistica");
+            XLSX.writeFile(wb, "Relatorio_SLA_Entregas.xlsx");
+        }
+    </script>
+</body>
+</html>

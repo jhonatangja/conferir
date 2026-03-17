@@ -1,0 +1,2 @@
+Exportar todos não entregues 5 dias
+copiar os códigos e puxar na consulta de bipagem e exportar
